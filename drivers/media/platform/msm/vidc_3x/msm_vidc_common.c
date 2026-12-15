@@ -104,6 +104,8 @@ bool msm_comm_turbo_session(struct msm_vidc_inst *inst)
 	return !!(inst->flags & VIDC_TURBO);
 }
 
+#define MSM_VIDC_IDLE_SESSION_NS (1000ULL * NSEC_PER_MSEC)
+
 static inline bool is_thumbnail_session(struct msm_vidc_inst *inst)
 {
 	return !!(inst->flags & VIDC_THUMBNAIL);
@@ -362,6 +364,16 @@ int msm_comm_get_inst_load(struct msm_vidc_inst *inst,
 			load = msm_comm_get_mbs_per_sec(inst) / inst->prop.fps;
 		}
 	}
+
+	/*
+	 * Players keep extra decoders open for the next clips (Instagram
+	 * keeps up to three). A session that has not queued a buffer for a
+	 * second does not load the hardware, so do not count it when
+	 * admitting a new one. A session that has never queued is counted.
+	 */
+	if ((quirks & LOAD_CALC_IGNORE_IDLE_LOAD) && inst->last_qbuf_ns &&
+		ktime_get_ns() - inst->last_qbuf_ns > MSM_VIDC_IDLE_SESSION_NS)
+		load = 0;
 
 exit:
 	mutex_unlock(&inst->lock);
@@ -2935,7 +2947,8 @@ static int msm_vidc_load_resources(int flipped_state,
 	struct msm_vidc_core *core;
 	enum load_calc_quirks quirks = LOAD_CALC_IGNORE_TURBO_LOAD |
 		LOAD_CALC_IGNORE_THUMBNAIL_LOAD |
-		LOAD_CALC_IGNORE_NON_REALTIME_LOAD;
+		LOAD_CALC_IGNORE_NON_REALTIME_LOAD |
+		LOAD_CALC_IGNORE_IDLE_LOAD;
 
 	if (!inst || !inst->core || !inst->core->device) {
 		dprintk(VIDC_ERR, "%s invalid parameters\n", __func__);
@@ -2948,6 +2961,9 @@ static int msm_vidc_load_resources(int flipped_state,
 				"Core is in bad state can't do load res\n");
 		return -EINVAL;
 	}
+
+	/* The session being admitted always counts as active. */
+	inst->last_qbuf_ns = ktime_get_ns();
 
 	if (inst->state == MSM_VIDC_CORE_INVALID) {
 		dprintk(VIDC_ERR,

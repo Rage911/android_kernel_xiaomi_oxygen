@@ -932,6 +932,8 @@ int msm_vidc_qbuf(void *instance, struct v4l2_buffer *b)
 		inst->core->state == VIDC_CORE_INVALID)
 		return -EINVAL;
 
+	inst->last_qbuf_ns = ktime_get_ns();
+
 	rc = map_and_register_buf(inst, b);
 	if (rc == -EEXIST) {
 		if (atomic_read(&inst->in_flush) &&

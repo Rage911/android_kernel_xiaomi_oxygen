@@ -296,6 +296,8 @@ struct msm_vidc_inst {
 	void *priv;
 	struct msm_vidc_debug debug;
 	struct buf_count count;
+	/* last VIDIOC_QBUF, used to skip idle sessions in admission control */
+	u64 last_qbuf_ns;
 	struct dcvs_stats dcvs;
 	enum msm_vidc_modes flags;
 	struct msm_vidc_capability capability;

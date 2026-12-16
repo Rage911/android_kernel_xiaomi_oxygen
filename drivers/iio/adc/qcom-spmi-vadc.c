@@ -17,6 +17,7 @@
 #include <linux/regmap.h>
 #include <linux/slab.h>
 #include <linux/log2.h>
+#include <linux/thermal.h>
 
 #include <dt-bindings/iio/qcom,spmi-vadc.h>
 
@@ -93,6 +94,18 @@ struct vadc_channel_prop {
 	unsigned int hw_settle_time;
 	unsigned int avg_samples;
 	enum vadc_scale_fn_type scale_fn_type;
+	bool scale_from_dt;
+};
+
+/*
+ * A channel marked "qcom,vadc-thermal-node" in DT is registered as a
+ * thermal sensor with its channel number as the sensor id, the way the
+ * 4.9 qpnp-vadc driver did, so existing thermal zones such as
+ * <&pm8953_vadc 0x13> keep working.
+ */
+struct vadc_thermal_sensor {
+	struct iio_dev		*indio_dev;
+	unsigned int		index;
 };
 
 /**
@@ -727,6 +740,24 @@ static int vadc_get_dt_channel_data(struct device *dev,
 	else
 		prop->calibration = VADC_CALIB_ABSOLUTE;
 
+	/*
+	 * Optional: the scaling function for a channel whose use depends on
+	 * the board (an AMUX input with a thermistor, for example).
+	 */
+	ret = of_property_read_u32(node, "qcom,scale-fn-type", &value);
+	if (!ret) {
+		if (value >= SCALE_HW_CALIB_DEFAULT) {
+			dev_err(dev, "%02x invalid scale-fn-type %d\n",
+				chan, value);
+			return -EINVAL;
+		}
+		prop->scale_fn_type = value;
+		prop->scale_from_dt = true;
+	} else {
+		prop->scale_fn_type = vadc_chans[chan].scale_fn_type;
+		prop->scale_from_dt = false;
+	}
+
 	dev_dbg(dev, "%02x name %s\n", chan, name);
 
 	return 0;
@@ -764,7 +795,6 @@ static int vadc_get_dt_data(struct vadc_priv *vadc, struct device_node *node)
 			return ret;
 		}
 
-		prop.scale_fn_type = vadc_chans[prop.channel].scale_fn_type;
 		vadc->chan_props[index] = prop;
 
 		vadc_chan = &vadc_chans[prop.channel];
@@ -773,6 +803,12 @@ static int vadc_get_dt_data(struct vadc_priv *vadc, struct device_node *node)
 		iio_chan->datasheet_name = vadc_chan->datasheet_name;
 		iio_chan->info_mask_separate = vadc_chan->info_mask;
 		iio_chan->type = vadc_chan->type;
+		if (prop.scale_from_dt) {
+			iio_chan->info_mask_separate = BIT(IIO_CHAN_INFO_RAW) |
+					BIT(IIO_CHAN_INFO_PROCESSED);
+			iio_chan->type = prop.scale_fn_type == SCALE_DEFAULT ?
+					IIO_VOLTAGE : IIO_TEMP;
+		}
 		iio_chan->indexed = 1;
 		iio_chan->address = index++;
 
@@ -847,6 +883,63 @@ static int vadc_check_revision(struct vadc_priv *vadc)
 	return 0;
 }
 
+static int vadc_thermal_get_temp(void *data, int *temp)
+{
+	struct vadc_thermal_sensor *sensor = data;
+	struct vadc_priv *vadc = iio_priv(sensor->indio_dev);
+	int ret, val2;
+
+	ret = vadc_read_raw(sensor->indio_dev, &vadc->iio_chans[sensor->index],
+			    temp, &val2, IIO_CHAN_INFO_PROCESSED);
+
+	return ret < 0 ? ret : 0;
+}
+
+static const struct thermal_zone_of_device_ops vadc_thermal_ops = {
+	.get_temp = vadc_thermal_get_temp,
+};
+
+static void vadc_register_thermal(struct vadc_priv *vadc,
+				  struct iio_dev *indio_dev,
+				  struct device_node *node)
+{
+	struct vadc_thermal_sensor *sensor;
+	struct thermal_zone_device *tzd;
+	struct device_node *child;
+	unsigned int i;
+	u32 chan;
+
+	for_each_available_child_of_node(node, child) {
+		if (!of_property_read_bool(child, "qcom,vadc-thermal-node"))
+			continue;
+		if (of_property_read_u32(child, "reg", &chan))
+			continue;
+
+		for (i = 0; i < vadc->nchannels; i++)
+			if (vadc->chan_props[i].channel == chan)
+				break;
+		if (i == vadc->nchannels)
+			continue;
+
+		sensor = devm_kzalloc(vadc->dev, sizeof(*sensor), GFP_KERNEL);
+		if (!sensor) {
+			of_node_put(child);
+			return;
+		}
+		sensor->indio_dev = indio_dev;
+		sensor->index = i;
+
+		tzd = devm_thermal_zone_of_sensor_register(vadc->dev, chan,
+						sensor, &vadc_thermal_ops);
+		if (IS_ERR(tzd))
+			dev_dbg(vadc->dev, "%02x: no thermal zone (%ld)\n",
+				chan, PTR_ERR(tzd));
+		else
+			dev_info(vadc->dev, "%02x: thermal sensor %s\n",
+				 chan, tzd->type);
+	}
+}
+
 static int vadc_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node;
@@ -915,7 +1008,13 @@ static int vadc_probe(struct platform_device *pdev)
 	indio_dev->channels = vadc->iio_chans;
 	indio_dev->num_channels = vadc->nchannels;
 
-	return devm_iio_device_register(dev, indio_dev);
+	ret = devm_iio_device_register(dev, indio_dev);
+	if (ret)
+		return ret;
+
+	vadc_register_thermal(vadc, indio_dev, node);
+
+	return 0;
 }
 
 static const struct of_device_id vadc_match_table[] = {

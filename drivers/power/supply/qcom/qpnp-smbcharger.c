@@ -292,6 +292,8 @@ struct smbchg_chip {
 	struct led_classdev		led_cdev;
 	bool				skip_usb_notification;
 	struct iio_channel		*vchg_vadc_chan;
+	struct iio_channel		*usbin_vadc_chan;
+	struct mutex			usbin_vadc_lock;
 
 	/* voters */
 	struct votable			*fcc_votable;
@@ -5892,13 +5894,68 @@ static int smbchg_get_usb_type(struct smbchg_chip *chip)
 	}
 }
 
+/*
+ * USBIN voltage from the PMI8950 VADC. hvdcp_opti reads it from the usb
+ * psy to run QC3 (HVDCP 3.0) pulsing. The channel is looked up on first
+ * use rather than in probe, so the charger never waits for the ADC.
+ */
+static int smbchg_get_usbin_uv(struct smbchg_chip *chip, int *uv)
+{
+	struct iio_channel *chan;
+	int rc;
+
+	mutex_lock(&chip->usbin_vadc_lock);
+	if (IS_ERR_OR_NULL(chip->usbin_vadc_chan)) {
+		chan = iio_channel_get(chip->dev, "usbin");
+		if (IS_ERR(chan)) {
+			mutex_unlock(&chip->usbin_vadc_lock);
+			return PTR_ERR(chan);
+		}
+		chip->usbin_vadc_chan = chan;
+	}
+	chan = chip->usbin_vadc_chan;
+	mutex_unlock(&chip->usbin_vadc_lock);
+
+	rc = iio_read_channel_processed(chan, uv);
+	if (rc < 0)
+		pr_smb(PR_STATUS, "Couldn't read USBIN rc = %d\n", rc);
+
+	return rc < 0 ? rc : 0;
+}
+
+#define USBIN_5V_UV	5000000
+#define USBIN_9V_UV	9000000
+static int smbchg_get_usb_voltage_max(struct smbchg_chip *chip)
+{
+	switch (chip->usb_supply_type) {
+	case POWER_SUPPLY_TYPE_USB_HVDCP:
+	case POWER_SUPPLY_TYPE_USB_HVDCP_3:
+		return USBIN_9V_UV;
+	default:
+		return USBIN_5V_UV;
+	}
+}
+
 static int smbchg_usb_get_property(struct power_supply *psy,
 				  enum power_supply_property psp,
 				  union power_supply_propval *val)
 {
 	struct smbchg_chip *chip = power_supply_get_drvdata(psy);
+	int rc;
 
 	switch (psp) {
+	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+		/*
+		 * -ENODATA, not the ADC error: any other error from a
+		 * property aborts the whole psy uevent.
+		 */
+		rc = smbchg_get_usbin_uv(chip, &val->intval);
+		if (rc < 0)
+			return -ENODATA;
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		val->intval = smbchg_get_usb_voltage_max(chip);
+		break;
 	case POWER_SUPPLY_PROP_USB_TYPE:
 		val->intval = smbchg_get_usb_type(chip);
 		break;
@@ -5987,6 +6044,8 @@ static enum power_supply_property smbchg_usb_properties[] = {
 	POWER_SUPPLY_PROP_SDP_CURRENT_MAX,
 	POWER_SUPPLY_PROP_USB_TYPE,
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 };
 
 #define CHARGE_OUTPUT_VTG_RATIO		840
@@ -8486,6 +8545,7 @@ static int smbchg_probe(struct platform_device *pdev)
 	mutex_init(&chip->parallel.lock);
 	mutex_init(&chip->taper_irq_lock);
 	mutex_init(&chip->pm_lock);
+	mutex_init(&chip->usbin_vadc_lock);
 	mutex_init(&chip->usb_status_lock);
 #if defined(CONFIG_FB)
 	mutex_init(&chip->screen_lock);

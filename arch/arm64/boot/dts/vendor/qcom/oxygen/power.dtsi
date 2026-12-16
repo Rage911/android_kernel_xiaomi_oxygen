@@ -65,3 +65,23 @@
 
 /* Custom changes */
 &eldo2_8953 { status = "disabled"; /delete-property/ gpio; };
+
+/*
+ * Case temperature CPU limit (msm8953-thermal.dtsi: three steps down to
+ * 1689.6 MHz). msm8953-mtp.dtsi disables the zone, the MTP has no case
+ * thermistor; oxygen has one (pm8953 VADC 0x13). thermal-engine cannot
+ * do this on 5.4 (its CPU device needs msm_thermal), so the kernel does.
+ * The VADC has no trip interrupts: poll every 5 s. Trip at 46 C, clear
+ * at 44 C, as thermal-engine's SS-CASE-THERM intended.
+ */
+&thermal_zones {
+	case-therm-step {
+		status = "okay";
+		polling-delay = <5000>;
+	};
+};
+
+&cpus_trip {
+	temperature = <46000>;
+	hysteresis = <2000>;
+};

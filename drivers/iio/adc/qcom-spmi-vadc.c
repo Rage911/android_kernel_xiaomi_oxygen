@@ -883,6 +883,9 @@ static int vadc_check_revision(struct vadc_priv *vadc)
 	return 0;
 }
 
+#define VADC_THERMAL_MIN_MDEGC	(-40000)
+#define VADC_THERMAL_MAX_MDEGC	150000
+
 static int vadc_thermal_get_temp(void *data, int *temp)
 {
 	struct vadc_thermal_sensor *sensor = data;
@@ -891,8 +894,18 @@ static int vadc_thermal_get_temp(void *data, int *temp)
 
 	ret = vadc_read_raw(sensor->indio_dev, &vadc->iio_chans[sensor->index],
 			    temp, &val2, IIO_CHAN_INFO_PROCESSED);
+	if (ret < 0)
+		return ret;
 
-	return ret < 0 ? ret : 0;
+	/*
+	 * A sensor that is not powered reads as nonsense: the PMI8950
+	 * charger temperature reads up to 260 C with no USB input. Report no
+	 * data for an impossible value rather than trip a mitigation with it.
+	 */
+	if (*temp < VADC_THERMAL_MIN_MDEGC || *temp > VADC_THERMAL_MAX_MDEGC)
+		return -ENODATA;
+
+	return 0;
 }
 
 static const struct thermal_zone_of_device_ops vadc_thermal_ops = {

@@ -34,6 +34,14 @@ static int qcom_smd_qrtr_callback(struct rpmsg_device *rpdev,
 		dev_err(qdev->dev, "invalid ipcrouter packet\n");
 		/* return 0 to let smd drop the packet */
 		rc = 0;
+	} else if (rc == -ENODEV) {
+		/*
+		 * The destination port is gone: the client closed its socket
+		 * before the reply came. smd keeps a packet that was not
+		 * accepted at the head of the FIFO and offers it again on
+		 * every interrupt, so drop it, or the whole channel stalls.
+		 */
+		rc = 0;
 	}
 
 	return rc;

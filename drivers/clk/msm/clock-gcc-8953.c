@@ -3756,7 +3756,6 @@ static const struct msm_reset_map gcc_8953_resets[] = {
 	[GCC_CAMSS_MICRO_BCR] = {0x56008},
 
 };
-#define SPEED_BIN	7
 
 static void override_for_8953(struct platform_device *pdev)
 {
@@ -3780,10 +3779,13 @@ static void override_for_8953(struct platform_device *pdev)
 
 	bin = (config_efuse >> 8) & 0x7;
 
-	if (bin == SPEED_BIN) {
-		vcodec0_clk_src.freq_tbl = ftbl_vcodec0_clk_src_540MHz;
-		vcodec0_clk_src.c.fmax[VDD_DIG_HIGH] = 540000000;
-	}
+	/*
+	 * Only speed bin 7 is rated for 540 MHz, the video driver uses this step
+	 * there by default. On other parts it is used when venus_hfi.venus_540
+	 * is set. The voltage corner is the one of 465 MHz.
+	 */
+	vcodec0_clk_src.freq_tbl = ftbl_vcodec0_clk_src_540MHz;
+	vcodec0_clk_src.c.fmax[VDD_DIG_HIGH] = 540000000;
 
 	dev_info(&pdev->dev, "Venus speed bin: %u\n", bin);
 }

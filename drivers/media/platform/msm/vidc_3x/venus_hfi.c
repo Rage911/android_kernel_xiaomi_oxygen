@@ -20,6 +20,7 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
+#include <linux/moduleparam.h>
 #include <linux/iopoll.h>
 #include <linux/of.h>
 #include <linux/pm_qos.h>
@@ -1308,6 +1309,13 @@ static int __halt_axi(struct venus_hfi_device *device)
 	return rc;
 }
 
+#define VENUS_540MHZ 540000000UL
+
+static bool venus_540;
+module_param(venus_540, bool, 0644);
+MODULE_PARM_DESC(venus_540,
+	"Use 540 MHz for loads above the rated clock, out of spec on most parts");
+
 static int __scale_clocks_cycles_per_mb(struct venus_hfi_device *device,
 		struct vidc_clk_scale_data *data, unsigned long instant_bitrate)
 {
@@ -1376,6 +1384,9 @@ get_clock_freq:
 		if (rate >= total_freq)
 			break;
 	}
+
+	if (venus_540 && rate < total_freq && rate < VENUS_540MHZ)
+		rate = VENUS_540MHZ;
 
 	venus_hfi_for_each_clock(device, cl) {
 		if (!cl->has_scaling)

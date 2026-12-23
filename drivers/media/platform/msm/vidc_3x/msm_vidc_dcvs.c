@@ -141,7 +141,12 @@ static void msm_dcvs_dec_check_and_scale_clocks(struct msm_vidc_inst *inst)
 			"%s: session DCVS supported, decode_dcvs_mode = %d\n",
 			__func__, inst->dcvs_mode);
 	} else {
+		bool was_on = inst->dcvs_mode;
+
 		inst->dcvs_mode = false;
+		/* DCVS may have left the clock low */
+		if (was_on)
+			msm_comm_scale_clocks(inst->core);
 		dprintk(VIDC_DBG,
 			"%s: session DCVS not supported, decode_dcvs_mode = %d\n",
 			__func__, inst->dcvs_mode);
@@ -623,6 +628,13 @@ static bool msm_dcvs_check_supported(struct msm_vidc_inst *inst)
 				res->dcvs_limit[inst->session_type].min_mbpf) ||
 			!IS_VALID_DCVS_SESSION(instance_load, dcvs_limit) ||
 			inst->seqchanged_count > 1)
+			return false;
+
+		/*
+		 * The table ends at load_high (UHD at 30 fps). DCVS would run a
+		 * heavier session at the clock of the table, too low for it.
+		 */
+		if (instance_load > dcvs->load_high)
 			return false;
 
 		if (!output_buf_req) {

@@ -22,6 +22,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_opp.h>
 #include <linux/module.h>
+#include <linux/moduleparam.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
 
@@ -406,6 +407,43 @@ static struct clk_freq_tbl ftbl_gfx3d_clk_src[] = {
 
 	F_END
 };
+
+/*
+ * Turbo step of the GPU in MHz: 650 (rated), 700 or 725. Everybody else, the
+ * voltage corner included, still sees 650 MHz. SDM632 runs the same GPU at all
+ * three on the same corner. Takes effect when the GPU enters the step again.
+ */
+static unsigned int gpu_turbo_mhz = 650;
+
+static int gpu_turbo_mhz_set(const char *val, const struct kernel_param *kp)
+{
+	struct clk_freq_tbl *f;
+	unsigned int mhz;
+	int rc;
+
+	rc = kstrtouint(val, 0, &mhz);
+	if (rc)
+		return rc;
+	if (mhz != 650 && mhz != 700 && mhz != 725)
+		return -EINVAL;
+
+	for (f = ftbl_gfx3d_clk_src; f->freq_hz != FREQ_END; f++) {
+		if (f->freq_hz == 650000000) {
+			WRITE_ONCE(f->src_freq, mhz * 2000000UL);
+			gpu_turbo_mhz = mhz;
+			return 0;
+		}
+	}
+	return -ENODEV;
+}
+
+static const struct kernel_param_ops gpu_turbo_mhz_ops = {
+	.set = gpu_turbo_mhz_set,
+	.get = param_get_uint,
+};
+module_param_cb(gpu_turbo_mhz, &gpu_turbo_mhz_ops, &gpu_turbo_mhz, 0644);
+MODULE_PARM_DESC(gpu_turbo_mhz,
+	"Real clock of the 650 MHz GPU step: 650, 700 or 725 (out of spec)");
 
 static struct clk_freq_tbl ftbl_gfx3d_clk_src_sdm450[] = {
 	F_MM(  19200000, FIXED_CLK_SRC,                  xo,    1,    0,     0),

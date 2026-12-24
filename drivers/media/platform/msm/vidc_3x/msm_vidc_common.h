@@ -28,6 +28,7 @@ enum load_calc_quirks {
 	LOAD_CALC_IGNORE_THUMBNAIL_LOAD = 1 << 1,
 	LOAD_CALC_IGNORE_NON_REALTIME_LOAD = 1 << 2,
 	LOAD_CALC_IGNORE_IDLE_LOAD = 1 << 3,
+	LOAD_CALC_IGNORE_OPERATING_RATE = 1 << 4,
 };
 
 struct msm_vidc_core *get_vidc_core(int core_id);

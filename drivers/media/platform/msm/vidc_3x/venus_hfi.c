@@ -2411,7 +2411,7 @@ static int venus_hfi_session_clean(void *session)
 	mutex_lock(&device->lock);
 
 	__session_clean(sess_close);
-	__flush_debug_queue(device, NULL);
+	__flush_debug_queue(device, device->raw_packet);
 
 	mutex_unlock(&device->lock);
 	return 0;
@@ -2540,7 +2540,7 @@ static int venus_hfi_session_abort(void *sess)
 
 	mutex_lock(&device->lock);
 
-	__flush_debug_queue(device, NULL);
+	__flush_debug_queue(device, device->raw_packet);
 	rc = __send_session_cmd(session, HFI_CMD_SYS_SESSION_ABORT);
 
 	mutex_unlock(&device->lock);
@@ -3240,22 +3240,9 @@ static void __process_sys_error(struct venus_hfi_device *device)
 
 static void __flush_debug_queue(struct venus_hfi_device *device, u8 *packet)
 {
-	bool local_packet = false;
-
-	if (!device) {
+	if (!device || !packet) {
 		dprintk(VIDC_ERR, "%s: Invalid params\n", __func__);
 		return;
-	}
-
-	if (!packet) {
-		packet = kzalloc(VIDC_IFACEQ_VAR_HUGE_PKT_SIZE, GFP_KERNEL);
-		if (!packet) {
-			dprintk(VIDC_ERR, "In %s() Fail to allocate mem\n",
-				__func__);
-			return;
-		}
-
-		local_packet = true;
 	}
 
 #define SKIP_INVALID_PKT(pkt_size, payload_size, pkt_hdr_size) ({ \
@@ -3307,9 +3294,6 @@ static void __flush_debug_queue(struct venus_hfi_device *device, u8 *packet)
 		}
 	}
 #undef SKIP_INVALID_PKT
-
-	if (local_packet)
-		kfree(packet);
 }
 
 static struct hal_session *__get_session(struct venus_hfi_device *device,
@@ -3336,13 +3320,14 @@ static int __response_handler(struct venus_hfi_device *device)
 		return 0;
 
 	packets = device->response_pkt;
+	raw_packet = device->raw_packet;
 
-	raw_packet = kzalloc(VIDC_IFACEQ_VAR_HUGE_PKT_SIZE, GFP_KERNEL);
 	if (!raw_packet || !packets) {
-		dprintk(VIDC_ERR, "%s: Failed to allocate memory\n",  __func__);
-		kfree(raw_packet);
+		dprintk(VIDC_ERR, "%s: No packet buffers\n", __func__);
 		return 0;
 	}
+
+	memset(raw_packet, 0, VIDC_IFACEQ_VAR_HUGE_PKT_SIZE);
 
 	if (device->intr_status & VIDC_WRAPPER_INTR_CLEAR_A2HWD_BMSK) {
 		struct hfi_sfr_struct *vsfr = (struct hfi_sfr_struct *)
@@ -3504,7 +3489,6 @@ static int __response_handler(struct venus_hfi_device *device)
 exit:
 	__flush_debug_queue(device, raw_packet);
 
-	kfree(raw_packet);
 	return packet_count;
 }
 
@@ -4511,6 +4495,13 @@ static struct venus_hfi_device *__add_device(u32 device_id,
 		goto err_cleanup;
 	}
 
+	hdevice->raw_packet = kzalloc(VIDC_IFACEQ_VAR_HUGE_PKT_SIZE,
+				GFP_KERNEL);
+	if (!hdevice->raw_packet) {
+		dprintk(VIDC_ERR, "failed to allocate raw_packet\n");
+		goto err_cleanup;
+	}
+
 	rc = __init_regs_and_interrupts(hdevice, res);
 	if (rc)
 		goto err_cleanup;
@@ -4547,6 +4538,7 @@ static struct venus_hfi_device *__add_device(u32 device_id,
 err_cleanup:
 	if (hdevice->vidc_workq)
 		destroy_workqueue(hdevice->vidc_workq);
+	kfree(hdevice->raw_packet);
 	kfree(hdevice->response_pkt);
 	kfree(hdevice);
 exit:
@@ -4586,6 +4578,7 @@ void venus_hfi_delete_device(void *device)
 			free_irq(dev->hal_data->irq, close);
 			iounmap(dev->hal_data->register_base);
 			kfree(close->hal_data);
+			kfree(close->raw_packet);
 			kfree(close->response_pkt);
 			kfree(close);
 			break;

@@ -225,7 +225,15 @@ limExtractApCapability(tpAniSirGlobal pMac, tANI_U8 *pIE, tANI_U16 ieLen,
 
             if (i < pBeaconStruct->countryInfoParam.numIntervals && i < COUNTRY_INFO_MAX_CHANNEL)
             {
-                *localConstraint = pBeaconStruct->countryInfoParam.channelTransmitPower[i].maxTransmitPower;
+                tANI_S8 countryMaxPwr = (tANI_S8)pBeaconStruct->countryInfoParam.channelTransmitPower[i].maxTransmitPower;
+
+                /* Android hotspots with a Broadcom chip fill this field with
+                 * 0x80, i.e. -128 dBm. Taking it literally makes us report
+                 * -128 dBm in the Power Capability element and pass it to the
+                 * firmware. Keep the regulatory limit for such values.
+                 */
+                if (countryMaxPwr > 0)
+                    *localConstraint = countryMaxPwr;
             }
         }
 #if defined FEATURE_WLAN_ESE

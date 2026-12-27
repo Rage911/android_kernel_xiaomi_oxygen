@@ -52,6 +52,7 @@
 #include "limSerDesUtils.h"
 #include "limTrace.h"
 #include "limSession.h"
+#include "limSendMessages.h"
 #define LIM_GET_NOISE_MAX_TRY 5
 #define LIM_OPERATING_EXT_IDENTIFIER 201
 
@@ -234,6 +235,8 @@ limExtractApCapability(tpAniSirGlobal pMac, tANI_U8 *pIE, tANI_U16 ieLen,
                  */
                 if (countryMaxPwr > 0)
                     *localConstraint = countryMaxPwr;
+                else if (countryMaxPwr == LIM_COUNTRY_PWR_UNSET)
+                    limPostAssocQuirkByCountry(pMac, psessionEntry->bssId);
             }
         }
 #if defined FEATURE_WLAN_ESE

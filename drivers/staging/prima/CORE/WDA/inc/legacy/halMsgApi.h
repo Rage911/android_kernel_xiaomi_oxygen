@@ -965,6 +965,8 @@ typedef struct sLinkStateParams
     tSirMacAddr bssid;
     tSirMacAddr selfMacAddr;
     tSirLinkState state;
+    /* do the host side of POSTASSOC, but leave the firmware in PREASSOC */
+    tANI_U8 keepPreAssoc;
     tpSetLinkStateCallback callback;
     void *callbackArg;
 #ifdef WLAN_FEATURE_VOWIFI_11R

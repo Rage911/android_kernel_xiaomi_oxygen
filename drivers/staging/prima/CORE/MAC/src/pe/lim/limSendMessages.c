@@ -42,6 +42,7 @@
 #include "limTrace.h"
 #ifdef FEATURE_WLAN_DIAG_SUPPORT_LIM //FEATURE_WLAN_DIAG_SUPPORT
 #include "vos_diag_core_log.h"
+#include <linux/moduleparam.h>
 #endif //FEATURE_WLAN_DIAG_SUPPORT 
 /* When beacon filtering is enabled, firmware will
  * analyze the selected beacons received during BMPS,
@@ -478,6 +479,67 @@ tSirRetStatus limSetLinkState(tpAniSirGlobal pMac, tSirLinkState state,tSirMacAd
     return retCode;
 }
 #endif //0
+
+/*
+ * Some APs (seen with the hotspot of a Pixel 6 Pro, Broadcom chip) deauthenticate
+ * us with reason 7 "class 3 frame from nonassociated STA" a few ms after the
+ * firmware is told to enter the POSTASSOC state, whatever the delay before it.
+ * The link works if the firmware stays in PREASSOC, so do that for these APs.
+ *
+ * Bit 0: recognise the AP by the unset power limit (0x80) in its Country element
+ * Bit 1: remember the AP after it has rejected us
+ */
+static uint postassoc_quirk = 3;
+module_param(postassoc_quirk, uint, 0644);
+
+#define LIM_POSTASSOC_REJECT_MS 15000
+
+static int limPostAssocQuirkFind(tpAniSirGlobal pMac, tSirMacAddr bssId)
+{
+    int i;
+
+    for (i = 0; i < LIM_POSTASSOC_QUIRK_MAX; i++)
+        if (vos_mem_compare(pMac->lim.postAssocQuirkBssid[i], bssId,
+                            sizeof(tSirMacAddr)))
+            return i;
+    return -1;
+}
+
+static void limPostAssocQuirkAdd(tpAniSirGlobal pMac, tSirMacAddr bssId)
+{
+    if (limPostAssocQuirkFind(pMac, bssId) >= 0)
+        return;
+    sirCopyMacAddr(pMac->lim.postAssocQuirkBssid[pMac->lim.postAssocQuirkNext],
+                   bssId);
+    pMac->lim.postAssocQuirkNext =
+        (pMac->lim.postAssocQuirkNext + 1) % LIM_POSTASSOC_QUIRK_MAX;
+}
+
+void limPostAssocQuirkByCountry(tpAniSirGlobal pMac, tSirMacAddr bssId)
+{
+    if (postassoc_quirk & 1)
+        limPostAssocQuirkAdd(pMac, bssId);
+}
+
+/* The AP has sent a deauth with reason 7: use the other way next time */
+void limPostAssocRejected(tpAniSirGlobal pMac, tSirMacAddr bssId)
+{
+    int i;
+
+    if (!(postassoc_quirk & 2) ||
+        vos_timer_get_system_time() - pMac->lim.postAssocTime >
+            LIM_POSTASSOC_REJECT_MS)
+        return;
+
+    i = limPostAssocQuirkFind(pMac, bssId);
+    if (i >= 0)
+        vos_mem_zero(pMac->lim.postAssocQuirkBssid[i], sizeof(tSirMacAddr));
+    else
+        limPostAssocQuirkAdd(pMac, bssId);
+    pr_info("wlan: AP rejected us after association, POSTASSOC %s next time\n",
+            i >= 0 ? "used" : "skipped");
+}
+
 tSirRetStatus limSetLinkState(tpAniSirGlobal pMac, tSirLinkState state,tSirMacAddr bssId, 
                               tSirMacAddr selfMacAddr, tpSetLinkStateCallback callback, 
                               void *callbackArg) 
@@ -502,6 +564,16 @@ tSirRetStatus limSetLinkState(tpAniSirGlobal pMac, tSirLinkState state,tSirMacAd
     /* Copy Mac address */
     sirCopyMacAddr(pLinkStateParams->bssid,bssId);
     sirCopyMacAddr(pLinkStateParams->selfMacAddr, selfMacAddr);
+
+    if (state == eSIR_LINK_POSTASSOC_STATE)
+    {
+        pMac->lim.postAssocTime = vos_timer_get_system_time();
+        if (postassoc_quirk && limPostAssocQuirkFind(pMac, bssId) >= 0)
+        {
+            pLinkStateParams->keepPreAssoc = TRUE;
+            pr_info("wlan: POSTASSOC skipped for this AP\n");
+        }
+    }
 
     msgQ.type = WDA_SET_LINK_STATE;
     msgQ.reserved = 0;

@@ -6368,6 +6368,23 @@ WDI_SetLinkStateReq
 
 }/*WDI_SetLinkStateReq*/
 
+void
+WDI_CompleteAssocNoFw
+(
+  void*                     pUserData
+)
+{
+  WDI_ControlBlockType*  pWDICtx = (WDI_ControlBlockType*)pUserData;
+
+  if (( eWLAN_PAL_FALSE == gWDIInitialized ) || ( NULL == pWDICtx ))
+    return;
+
+  wpalMutexAcquire(&pWDICtx->wptMutex);
+  pWDICtx->bAssociationInProgress = eWLAN_PAL_FALSE;
+  WDI_DequeueAssocRequest(pWDICtx);
+  wpalMutexRelease(&pWDICtx->wptMutex);
+}
+
 
 /**
  @brief WDI_GetStatsReq will be called when the upper MAC wants

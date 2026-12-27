@@ -150,6 +150,11 @@ limProcessDeauthFrame(tpAniSirGlobal pMac, tANI_U8 *pRxPacketInfo, tpPESession p
         psessionEntry->limSystemRole, reasonCode,
         MAC_ADDR_ARRAY(pHdr->sa));)
       
+    if (psessionEntry->limSystemRole == eLIM_STA_ROLE &&
+        reasonCode == eSIR_MAC_CLASS3_FRAME_FROM_NON_ASSOC_STA_REASON &&
+        vos_mem_compare(pHdr->sa, psessionEntry->bssId, sizeof(tSirMacAddr)))
+        limPostAssocRejected(pMac, pHdr->sa);
+
     if (limCheckDisassocDeauthAckPending(pMac, (tANI_U8*)pHdr->sa))
     {
         PELOGE(limLog(pMac, LOGE,

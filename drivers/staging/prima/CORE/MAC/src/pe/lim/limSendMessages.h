@@ -101,4 +101,9 @@ tSirRetStatus limSendExcludeUnencryptInd(tpAniSirGlobal pMac,
                                          tANI_BOOLEAN excludeUnenc,
                                          tpPESession  psessionEntry );
 #endif
+/* Max power in the Country element that was never set by the AP */
+#define LIM_COUNTRY_PWR_UNSET (-128)
+void limPostAssocQuirkByCountry(tpAniSirGlobal pMac, tSirMacAddr bssId);
+void limPostAssocRejected(tpAniSirGlobal pMac, tSirMacAddr bssId);
+
 #endif

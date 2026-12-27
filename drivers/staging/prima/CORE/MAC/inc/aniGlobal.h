@@ -145,6 +145,8 @@ typedef void (*CHANGE_CHANNEL_CALLBACK)(tpAniSirGlobal pMac, eHalStatus status, 
     tpPESession psessionEntry);
 
 /// LIM global definitions
+#define LIM_POSTASSOC_QUIRK_MAX 8
+
 typedef struct sAniSirLimIbss
 {
     void *pHdr;
@@ -380,6 +382,11 @@ typedef struct sAniSirLim
     tSirMacAddr         gSelfMacAddr;   //added for BT-AMP Support 
     tSirMacAddr         spoofMacAddr;   //added for Mac Addr Spoofing support
     tANI_U8             isSpoofingEnabled;
+
+    /* APs that reject us once the firmware enters the POSTASSOC state */
+    tSirMacAddr         postAssocQuirkBssid[LIM_POSTASSOC_QUIRK_MAX];
+    tANI_U8             postAssocQuirkNext;
+    v_TIME_t            postAssocTime;
 
     /*
      * @spoof_mac_oui = true when VENDOR_SUBCMD_MAC_OUI is invoked for

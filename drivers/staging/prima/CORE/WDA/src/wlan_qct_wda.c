@@ -7267,6 +7267,15 @@ VOS_STATUS WDA_ProcessSetLinkState(tWDA_CbContext *pWDA,
       VOS_ASSERT(0);
       return VOS_STATUS_E_NOMEM;
    }
+   if (linkStateParams->keepPreAssoc && eSIR_LINK_POSTASSOC_STATE == linkStateParams->state)
+   {
+      /* Same as the response to POSTASSOC, see WDA_SetLinkStateCallback() */
+      vos_mem_free(wdiSetLinkStateParam);
+      WDI_CompleteAssocNoFw(pWDA->pWdiContext);
+      WDA_START_TIMER(&pWDA->wdaTimers.baActivityChkTmr);
+      WDA_SendMsg(pWDA, WDA_SET_LINK_STATE_RSP, (void *)linkStateParams, 0);
+      return VOS_STATUS_SUCCESS;
+   }
    pWdaParams = (tWDA_ReqParams *)vos_mem_malloc(sizeof(tWDA_ReqParams)) ;
    if(NULL == pWdaParams)
    {

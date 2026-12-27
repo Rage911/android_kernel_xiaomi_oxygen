@@ -10873,6 +10873,14 @@ WDI_SetLinkStateReq
   void*                     pUserData
 );
 
+/* Does the host side of the POSTASSOC link state (the association is no longer
+   in progress) without telling the firmware */
+void
+WDI_CompleteAssocNoFw
+(
+  void*                     pUserData
+);
+
 
 /**
  @brief WDI_GetStatsReq will be called when the upper MAC wants 

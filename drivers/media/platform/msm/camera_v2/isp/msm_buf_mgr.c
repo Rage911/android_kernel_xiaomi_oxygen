@@ -21,6 +21,7 @@
 #include <linux/proc_fs.h>
 #include <linux/videodev2.h>
 #include <linux/vmalloc.h>
+#include <linux/mm.h>
 
 
 #include <media/v4l2-dev.h>
@@ -1077,8 +1078,9 @@ static int msm_isp_request_bufq(struct msm_isp_buf_mgr *buf_mgr,
 		return -EINVAL;
 	}
 
-	bufq->bufs = kzalloc(sizeof(struct msm_isp_buffer) *
-		buf_request->num_buf, GFP_KERNEL);
+	/* Up to VB2_MAX_FRAME entries: don't insist on contiguous pages */
+	bufq->bufs = kvcalloc(buf_request->num_buf,
+		sizeof(struct msm_isp_buffer), GFP_KERNEL);
 	if (!bufq->bufs) {
 		msm_isp_free_bufq_handle(buf_mgr, buf_request->handle);
 		return -ENOMEM;
@@ -1111,6 +1113,7 @@ static int msm_isp_release_bufq(struct msm_isp_buf_mgr *buf_mgr,
 	uint32_t bufq_handle)
 {
 	struct msm_isp_bufq *bufq = NULL;
+	struct msm_isp_buffer *bufs;
 	unsigned long flags;
 
 	bufq = msm_isp_get_bufq(buf_mgr, bufq_handle);
@@ -1122,9 +1125,12 @@ static int msm_isp_release_bufq(struct msm_isp_buf_mgr *buf_mgr,
 	msm_isp_buf_unprepare_all(buf_mgr, bufq_handle);
 
 	spin_lock_irqsave(&bufq->bufq_lock, flags);
-	kfree(bufq->bufs);
+	bufs = bufq->bufs;
 	msm_isp_free_bufq_handle(buf_mgr, bufq_handle);
 	spin_unlock_irqrestore(&bufq->bufq_lock, flags);
+
+	/* May sleep, so not under the spinlock */
+	kvfree(bufs);
 
 	return 0;
 }
@@ -1133,6 +1139,7 @@ static void msm_isp_release_all_bufq(
 	struct msm_isp_buf_mgr *buf_mgr)
 {
 	struct msm_isp_bufq *bufq = NULL;
+	struct msm_isp_buffer *bufs;
 	unsigned long flags;
 	int i;
 
@@ -1144,9 +1151,11 @@ static void msm_isp_release_all_bufq(
 		msm_isp_buf_unprepare_all(buf_mgr, bufq->bufq_handle);
 
 		spin_lock_irqsave(&bufq->bufq_lock, flags);
-		kfree(bufq->bufs);
+		bufs = bufq->bufs;
 		msm_isp_free_bufq_handle(buf_mgr, bufq->bufq_handle);
 		spin_unlock_irqrestore(&bufq->bufq_lock, flags);
+
+		kvfree(bufs);
 	}
 }
 

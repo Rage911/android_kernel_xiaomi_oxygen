@@ -2,9 +2,13 @@
 #ifndef __MSM_MEDIA_INFO_H__
 #define __MSM_MEDIA_INFO_H__
 
-/* Match the NV12/NV21 layout used by the 5.4 VIDC driver on both ABIs. */
-#define NV12_STRIDE_ALIGNMENT 512
-#define NV12_SCANLINE_ALIGNMENT 512
+/*
+ * Linear NV12/NV21 layout of the Venus 3.x video core (MSM8953): the firmware
+ * writes frames with a 128 byte stride and 32 scanline alignment. The 512/512
+ * layout belongs to newer cores.
+ */
+#define NV12_STRIDE_ALIGNMENT 128
+#define NV12_SCANLINE_ALIGNMENT 32
 
 /* Width and Height should be multiple of 16 */
 #define INTERLACE_WIDTH_MAX 1920
